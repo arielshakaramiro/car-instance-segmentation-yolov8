@@ -1,20 +1,81 @@
-# Segmentasi Instance Mobil dengan YOLOv8-seg
+<div align="center">
 
-Model YOLOv8s-seg hasil fine-tuning untuk segmentasi instance mobil, dilatih pada dataset kecil bersumber CCTV dan diuji langsung ke feed CCTV lalu lintas publik di Yogyakarta.
+<img src="docs/header.svg" width="100%" alt="Car Instance Segmentation: segmentasi mobil hingga ke piksel">
 
-![Inference di test set](images/test-set-inference.jpg)
+<p>
+  <a href="https://cdn.jsdelivr.net/gh/arielshakaramiro/car-instance-segmentation-yolov8@824b74946dcff8cdb240ad6c246e181e68dea57a/docs/demo.mp4"><img src="docs/button-demo.id.svg" height="48" alt="Tonton demo (0:56)"></a>&nbsp;&nbsp;
+  <a href="https://colab.research.google.com/github/arielshakaramiro/car-instance-segmentation-yolov8/blob/main/car_instance_segmentation.ipynb"><img src="docs/button-colab.id.svg" height="48" alt="Buka notebook di Colab"></a>
+</p>
 
-## Ringkasan
+[![YOLOv8s-seg](https://img.shields.io/badge/YOLOv8s--seg-000000)](https://docs.ultralytics.com/models/yolov8/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-000000?logo=pytorch&logoColor=white)](https://pytorch.org)
+[![OpenCV](https://img.shields.io/badge/OpenCV-000000?logo=opencv&logoColor=white)](https://opencv.org)
+[![Roboflow](https://img.shields.io/badge/Roboflow-000000?logo=roboflow&logoColor=white)](https://universe.roboflow.com/kitaro/car-detection-hguc8)
+[![Lisensi: MIT](https://img.shields.io/badge/Lisensi-MIT-000000)](LICENSE)
 
-- **Tugas**: instance segmentation (bukan sekadar bounding box) untuk mobil
-- **Model dasar**: `yolov8s-seg.pt` (Ultralytics, pretrained COCO)
-- **Data training**: dataset `car-detection` di Roboflow (201 gambar train / 19 validasi, 1 kelas: `car`)
-- **Uji langsung**: feed CCTV ATCS publik (Sugeng Jeroni, Yogyakarta) via stream HLS
-- **Fitur tambahan**: hitung mobil real-time dengan dua filter pasca-proses (ukuran kotak minimum, rasio-isi mask) untuk mengurangi kotak yang salah kebaca
+[English](README.md) · Bahasa Indonesia
 
-## Hasil (terverifikasi di validation set)
+</div>
 
-Dilatih 30 epoch di `imgsz=640`, batch size 32.
+<br>
+
+https://github.com/user-attachments/assets/2ea27ca1-8ee1-4784-93ae-6940402efbda
+
+<p align="center"><sub>Tekan putar, lalu nyalakan suara. Mask, kotak, dan skor adalah keluaran asli model pada rekaman kamera lalu lintas publik.</sub></p>
+
+## Yang bisa dilakukan
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/card-masks.jpg" alt="Empat mobil dengan mask dan skor confidence">
+<h3>Menandai bentuk tiap mobil</h3>
+Mask, kotak, dan skor confidence terpisah untuk setiap mobil yang terdeteksi.
+</td>
+<td width="50%" valign="top">
+<img src="docs/card-count.jpg" alt="Frame kamera jalan dengan empat mobil terdeteksi">
+<h3>Menghitung mobil dari siaran langsung</h3>
+Membaca kamera HLS publik, menghitung per frame, lalu menyimpan <code>.mp4</code> dan statistik <code>.json</code>.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/card-filter.jpg" alt="Satu mobil dipotong mengikuti mask">
+<h3>Menyaring yang mirip mobil</h3>
+Membuang kotak yang terlalu kecil dan kotak yang sedikit terisi mask, misalnya banyak motor beserta pengendaranya.
+</td>
+<td width="50%" valign="top">
+<img src="docs/card-test.jpg" alt="Deteksi pada gambar uji dari jalan lain">
+<h3>Berjalan pada gambar baru</h3>
+Gambar uji dari kamera lain di Yogyakarta. Mobil kecil dengan skor 0,53 adalah deteksi yang lemah.
+</td>
+</tr>
+</table>
+
+## Cara kerja
+
+```mermaid
+flowchart LR
+    D["Dataset Roboflow<br/>201 latih, 19 validasi"] --> T["Fine-tuning<br/>YOLOv8s-seg, 30 epoch"]
+    T --> M["best.pt"]
+    C["CCTV publik<br/>stream HLS"] --> P["Prediksi per frame<br/>conf 0.62"]
+    M --> P
+    P --> F["Saring dengan luas kotak<br/>dan rasio isi mask"]
+    F --> O["Hitungan, .mp4, dan .json"]
+```
+
+Model hanya punya satu kelas, `car`, jadi tidak pernah belajar mengenali motor. Dua pemeriksaan dijalankan pada keluarannya:
+
+| Filter | Ambang | Alasan |
+|---|---|---|
+| Luas kotak | minimal 6.000 px | mobil pada jarak kamera ini lebih besar |
+| Rasio isi mask | minimal 35% dari kotak | mobil mengisi kotaknya; motor dan pengendara menyisakan celah |
+
+Keduanya mengurangi salah deteksi, tetapi tidak menghilangkannya.
+
+## Seberapa akurat
+
+Diukur pada 19 gambar validasi (158 mobil), 640 px, batch size 32:
 
 | Metrik | Box | Mask |
 |---|---|---|
@@ -23,61 +84,58 @@ Dilatih 30 epoch di `imgsz=640`, batch size 32.
 | mAP50 | 0.885 | 0.878 |
 | mAP50-95 | 0.668 | 0.604 |
 
-Contoh inference di gambar test set di atas: 6 dari 7 mobil yang terlihat terdeteksi benar dengan confidence tinggi (0.86-0.94); satu mobil kecil yang sebagian terhalang di dekat motor-motor sebelah kanan cuma tertangkap lemah (0.53), konsisten dengan gap recall yang dibahas di bagian **Keterbatasan**.
-
-![Deteksi CCTV langsung](images/live-cctv-detection.jpg)
-
-## Hitung mobil dari CCTV langsung
-
-Notebook ini terhubung langsung ke stream HLS CCTV publik, menjalankan inference per-frame, dan menghitung mobil secara real-time. Contoh hasil run 600-frame di `conf=0.62`:
-
-- Rata-rata mobil per frame: ~2.1
-- Maksimal mobil dalam satu frame: 4
-- Kecepatan proses: ~20-70 FPS tergantung kompleksitas adegan (GPU Colab T4/A100)
-
-Output-nya berupa file `.mp4` dengan mask overlay dan file `.json` berisi statistik per-run.
-
-<!-- VIDEO-DEMO-PLACEHOLDER: tempel embed video hosting GitHub di sini -->
-
-## Filter pasca-proses
-
-Karena model ini cuma 1 kelas (`car`), model tidak pernah diajari contoh negatif untuk jenis kendaraan lain. Dua filter ringan diterapkan di atas output model mentah untuk mengurangi kotak yang salah kebaca (misalnya pengendara motor dengan muatan besar atau jaket tebal yang kadang menyerupai siluet mobil):
-
-1. **Ukuran kotak minimum** — membuang deteksi dengan kotak yang terlalu kecil untuk ukuran mobil di jarak kamera ini.
-2. **Rasio-isi mask** — mask segmentasi mobil asli mengisi hampir seluruh kotaknya; mask motor+pengendara jauh lebih "berlubang". Deteksi dengan rasio isi di bawah ambang tertentu dibuang.
-
-Filter ini mengurangi, tapi tidak menghilangkan total, angka salah-kebaca. Lihat bagian **Keterbatasan** di bawah.
+Uji siaran langsung yang tersimpan di notebook mencakup 600 frame: rata-rata 0,7 mobil per frame, maksimal 3, dengan kecepatan keseluruhan 23 FPS di Colab A100. Hitungan ini belum dibandingkan dengan hitungan manual.
 
 ## Keterbatasan
 
-Ini didokumentasikan jujur, bukan disembunyikan:
+- **Sebagian motor masih terbaca sebagai mobil.** Menaikkan ambang membuang lebih banyak salah deteksi, tetapi mobil asli juga ikut hilang. `conf=0.62` adalah komprominya.
+- **Mobil gelap dengan silau kuat bisa terlewat**, dan sebagian mask berhenti sebelum bumper.
+- **Dataset kecil.** 201 gambar latih hanya mencakup sedikit jenis bodi, sudut, dan pencahayaan, dan 19 gambar validasi membuat skor di atas berupa perkiraan kasar.
+- **Kecepatan putar bukan waktu nyata.** Rekaman memakai frame rate tetap, berapa pun kecepatan siarannya.
 
-- **Model 1 kelas**: model ini tidak pernah dilatih dengan kelas negatif "bukan mobil". Dua percobaan retrain dengan kelas `motorcycle` eksplisit sudah dicoba dan sama-sama tidak berhasil:
-  - Dataset publik besar dan beragam (Vehicle Classification V2, ~3.7k gambar) menghasilkan metrik validasi bagus (car mAP50 0.90, motorcycle mAP50 0.85) tapi **nol deteksi nyata** di CCTV asli — contoh nyata masalah domain-shift dalam computer vision.
-  - Dataset gabungan (data CCTV project ini + dataset kecil bersumber CCTV dengan kelas motorcycle) cuma punya 22 instance motorcycle total — terlalu sedikit untuk belajar kelas yang berguna.
-- **Sisa salah-kebaca masih ada**: saat tuning confidence threshold, muncul trade-off precision/recall yang jelas — menaikkan threshold untuk menyaring motor yang salah kebaca juga bikin beberapa mobil asli (terutama warna gelap dengan silau kuat) jadi sama sekali tidak terdeteksi. Nilai final `conf=0.62` adalah titik tengah yang disengaja, bukan solusi sempurna.
-- **Dataset training kecil** (201 gambar): variasi jenis bodi, sudut, dan pencahayaan kendaraan yang terbatas kemungkinan menjelaskan sebagian gap recall yang terlihat di footage nyata.
-- **Timing video**: file `.mp4` hasil rekaman di-encode pada frame rate tetap, terlepas dari kecepatan capture real-time CCTV yang sebenarnya, jadi durasi playback tidak berbanding 1:1 dengan waktu capture asli.
+<details>
+<summary><b>Dua percobaan menambah kelas motor, dan mengapa gagal</b></summary>
 
-## Struktur repository
+| Data latih | Hasil |
+|---|---|
+| Vehicle Classification V2, sekitar 3.700 gambar beragam | Skor validasi bagus (mAP50 mobil 0.90, motor 0.85), tetapi tidak ada deteksi sama sekali di kamera asli: domain shift |
+| Dataset ini digabung dengan dataset CCTV kecil | Hanya ada 22 motor, terlalu sedikit untuk dipelajari |
 
-```
-├── car_instance_segmentation.ipynb   # pipeline lengkap: dataset, training, inference, live CCTV
-├── images/                           # contoh hasil segmentasi
-├── README.md                         # versi bahasa Inggris
-├── README.id.md
-└── LICENSE
-```
+Versi akhir tetap memakai satu kelas dan kedua filter di atas.
 
-## Setup
+</details>
 
-1. Buka notebook di Google Colab (disarankan runtime GPU).
-2. Tambahkan secret `ROBOFLOW_API_KEY` di Colab (Settings → Secrets), atau masukkan manual saat diminta.
-3. Jalankan cell secara berurutan. Kalau model hasil training sebelumnya sudah ada di Google Drive kamu di `car_instance_segmentation/best.pt`, notebook akan langsung memuatnya tanpa training ulang.
-4. Cell live CCTV secara default mengarah ke kamera lalu lintas publik Yogyakarta — ganti dengan URL stream HLS (`.m3u8`) lain untuk uji di lokasi berbeda.
+## Untuk pengembang
 
-File bobot model (`*.pt`) tidak disertakan di repository ini — lihat `.gitignore`.
+<details>
+<summary><b>Menjalankan</b></summary>
+
+1. Buka [notebook di Colab](https://colab.research.google.com/github/arielshakaramiro/car-instance-segmentation-yolov8/blob/main/car_instance_segmentation.ipynb) dan pilih runtime GPU.
+2. Tambahkan `ROBOFLOW_API_KEY` ke Colab Secrets, atau masukkan saat diminta.
+3. Jalankan sel secara berurutan. Jika `car_instance_segmentation/best.pt` sudah ada di Google Drive Anda, sel training boleh dilewati dan notebook memuat file itu.
+
+Bobot model (`*.pt`) tidak disertakan di repo ini.
+
+</details>
+
+<details>
+<summary><b>Memakai kamera lain</b></summary>
+
+Ganti `m3u8_url` di sel kode terakhir dengan stream HLS (`.m3u8`) mana pun. `MIN_BOX_AREA_PX` disetel untuk jarak kamera ini, jadi sesuaikan juga.
+
+</details>
+
+<details>
+<summary><b>Struktur proyek</b></summary>
+
+| Path | Isi |
+|---|---|
+| `car_instance_segmentation.ipynb` | dataset, training, inference, dan hitungan langsung |
+| `docs/` | video demo dan gambar README |
+| `images/` | contoh hasil ukuran penuh |
+
+</details>
 
 ## Lisensi
 
-MIT — lihat [LICENSE](LICENSE).
+[MIT](LICENSE) untuk kode. [Dataset](https://universe.roboflow.com/kitaro/car-detection-hguc8) tercantum berlisensi CC BY 4.0 di Roboflow. Rekaman: kamera lalu lintas publik Sugeng Jeroni, Yogyakarta.

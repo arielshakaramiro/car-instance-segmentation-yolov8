@@ -1,21 +1,81 @@
+<div align="center">
 
-# Car Instance Segmentation with YOLOv8-seg
+<img src="docs/header.svg" width="100%" alt="Car Instance Segmentation: cars, down to the pixel">
 
-Fine-tuned YOLOv8s-seg model for car instance segmentation, fine-tuned on a small CCTV-domain dataset and tested live against a public traffic CCTV feed in Yogyakarta, Indonesia.
+<p>
+  <a href="https://cdn.jsdelivr.net/gh/arielshakaramiro/car-instance-segmentation-yolov8@824b74946dcff8cdb240ad6c246e181e68dea57a/docs/demo.mp4"><img src="docs/button-demo.svg" height="48" alt="Watch the demo (0:56)"></a>&nbsp;&nbsp;
+  <a href="https://colab.research.google.com/github/arielshakaramiro/car-instance-segmentation-yolov8/blob/main/car_instance_segmentation.ipynb"><img src="docs/button-colab.svg" height="48" alt="Open the notebook in Colab"></a>
+</p>
 
-![Test-set inference](images/test-set-inference.jpg)
+[![YOLOv8s-seg](https://img.shields.io/badge/YOLOv8s--seg-000000)](https://docs.ultralytics.com/models/yolov8/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-000000?logo=pytorch&logoColor=white)](https://pytorch.org)
+[![OpenCV](https://img.shields.io/badge/OpenCV-000000?logo=opencv&logoColor=white)](https://opencv.org)
+[![Roboflow](https://img.shields.io/badge/Roboflow-000000?logo=roboflow&logoColor=white)](https://universe.roboflow.com/kitaro/car-detection-hguc8)
+[![License: MIT](https://img.shields.io/badge/License-MIT-000000)](LICENSE)
 
-## Overview
+English · [Bahasa Indonesia](README.id.md)
 
-- **Task**: instance segmentation (not just bounding boxes) of cars
-- **Base model**: `yolov8s-seg.pt` (Ultralytics, COCO-pretrained)
-- **Training data**: [`car-detection`](https://universe.roboflow.com/) dataset on Roboflow (201 train / 19 validation images, single class: `car`)
-- **Live testing**: public ATCS traffic CCTV feed (Sugeng Jeroni, Yogyakarta) via HLS stream
-- **Extras**: live car counting with two post-processing filters (minimum box area, mask fill-ratio) to reduce false positives from non-car objects
+</div>
 
-## Results (verified on validation set)
+<br>
 
-Trained for 30 epochs at `imgsz=640`, batch size 32.
+https://github.com/user-attachments/assets/2ea27ca1-8ee1-4784-93ae-6940402efbda
+
+<p align="center"><sub>Press play, then unmute for sound. The masks, boxes and scores are the model's own output on public traffic camera footage.</sub></p>
+
+## What it does
+
+<table>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/card-masks.jpg" alt="Four cars outlined with masks and confidence scores">
+<h3>Outlines each car</h3>
+A separate mask, box and confidence score for every car it detects.
+</td>
+<td width="50%" valign="top">
+<img src="docs/card-count.jpg" alt="Street camera frame with four cars detected">
+<h3>Counts cars in a live stream</h3>
+Reads a public HLS camera, counts frame by frame, then saves an <code>.mp4</code> and a <code>.json</code> of statistics.
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<img src="docs/card-filter.jpg" alt="One car cut out along its mask">
+<h3>Filters out lookalikes</h3>
+Drops very small boxes, and boxes the mask barely fills, such as many motorbikes with riders.
+</td>
+<td width="50%" valign="top">
+<img src="docs/card-test.jpg" alt="Detections on a held-out image from another street">
+<h3>Runs on images it has not seen</h3>
+A held-out image from another Yogyakarta camera. The small car at 0.53 is a weak detection.
+</td>
+</tr>
+</table>
+
+## How it works
+
+```mermaid
+flowchart LR
+    D["Roboflow dataset<br/>201 train, 19 val"] --> T["Fine-tune<br/>YOLOv8s-seg, 30 epochs"]
+    T --> M["best.pt"]
+    C["Public CCTV<br/>HLS stream"] --> P["Predict per frame<br/>conf 0.62"]
+    M --> P
+    P --> F["Filter by box area<br/>and mask fill"]
+    F --> O["Count, .mp4 and .json"]
+```
+
+The model has one class, `car`, so it never learned what a motorbike is. Two checks run on its output:
+
+| Filter | Threshold | Why |
+|---|---|---|
+| Box area | at least 6,000 px | a car at this camera's distance is larger |
+| Mask fill | at least 35% of the box | a car fills its box; a motorbike and rider leave gaps |
+
+They reduce false positives but do not remove them.
+
+## How good it is
+
+Measured on the 19 validation images (158 cars), at 640 px, batch size 32:
 
 | Metric | Box | Mask |
 |---|---|---|
@@ -24,61 +84,58 @@ Trained for 30 epochs at `imgsz=640`, batch size 32.
 | mAP50 | 0.885 | 0.878 |
 | mAP50-95 | 0.668 | 0.604 |
 
-Sample inference on a held-out test image above: 6 of 7 visible cars detected correctly at high confidence (0.86-0.94); one small, partly-occluded car near the motorcycles on the right is caught only weakly (0.53), consistent with the recall gaps discussed under **Limitations**.
+The live run saved in the notebook covers 600 frames: 0.7 cars per frame on average, 3 at most, at 23 FPS overall on a Colab A100. These counts have not been checked against a manual count.
 
-![Live CCTV detection](images/live-cctv-detection.jpg)
+## Limits
 
-## Live CCTV counting
+- **Some motorbikes are still read as cars.** Raising the threshold removes more of them, but also loses real cars. `conf=0.62` is the compromise.
+- **Dark cars in strong glare can be missed**, and some masks stop short of the bumper.
+- **The dataset is small.** 201 training images cover few body types, angles and lighting conditions, and 19 validation images make the scores above a rough estimate.
+- **Playback speed is not real time.** The recording uses a fixed frame rate, whatever the speed of the stream.
 
-The notebook connects directly to a public CCTV HLS stream, runs frame-by-frame inference, and counts cars in real time. A sample 600-frame run at `conf=0.62`:
+<details>
+<summary><b>Two attempts to add a motorcycle class, and why they failed</b></summary>
 
-- Average cars per frame: ~2.1
-- Max cars in a single frame: 4
-- Processing speed: ~20-70 FPS depending on scene complexity (Colab T4/A100 GPU)
+| Training data | Result |
+|---|---|
+| Vehicle Classification V2, about 3,700 varied images | Good validation scores (car mAP50 0.90, motorcycle 0.85), but no detections at all on the real camera: a domain shift |
+| This dataset merged with a small CCTV set | Only 22 motorcycles in total, too few to learn from |
 
-Output includes a rendered `.mp4` with mask overlays and a `.json` file with per-run statistics.
+The final version keeps one class and uses the filters above.
 
-https://github.com/user-attachments/assets/c756e8a6-aba9-4951-80a5-4c7af73b843c
+</details>
 
-## Post-processing filters
+## For developers
 
-Because the model is single-class (`car` only), it has no explicit negative examples for other vehicle types. Two lightweight filters are applied on top of raw model output to reduce false positives (e.g. a motorcycle rider with bulky cargo or a thick jacket occasionally resembling a car-shaped blob):
+<details>
+<summary><b>Run it</b></summary>
 
-1. **Minimum box area** — discards detections with implausibly small bounding boxes for a car at this camera's distance.
-2. **Mask fill-ratio** — a real car's segmentation mask fills most of its bounding box; a motorcycle + rider's mask is much sparser. Detections below a fill-ratio threshold are discarded.
+1. Open the [notebook in Colab](https://colab.research.google.com/github/arielshakaramiro/car-instance-segmentation-yolov8/blob/main/car_instance_segmentation.ipynb) and choose a GPU runtime.
+2. Add `ROBOFLOW_API_KEY` to Colab Secrets, or enter it when asked.
+3. Run the cells in order. If `car_instance_segmentation/best.pt` is already in your Google Drive, you can skip the training cell and the notebook loads that file.
 
-These filters reduce, but do not eliminate, the false-positive rate. See **Limitations** below.
+Weights (`*.pt`) are not in this repository.
 
-## Limitations
+</details>
 
-This is documented honestly rather than glossed over:
+<details>
+<summary><b>Use another camera</b></summary>
 
-- **Single-class model**: the model was never trained on a "not a car" negative class. Two separate attempts to retrain with an explicit `motorcycle` class were tried and did not hold up:
-  - A large, diverse public dataset (Vehicle Classification V2, ~3.7k images) gave strong validation metrics (car mAP50 0.90, motorcycle mAP50 0.85) but **zero real-world detections** on the CCTV feed — a clean example of the domain-shift problem in computer vision.
-  - A merged dataset (this project's CCTV data + a small CCTV-sourced dataset with a motorcycle class) had only 22 motorcycle instances total — too few to learn a usable class.
-- **Occasional false positives remain**: on confidence-threshold tuning, a strict precision/recall tradeoff appeared — raising the confidence threshold to suppress motorcycle false positives also caused some genuine cars (especially dark-colored ones with strong glare) to be missed entirely. The final `conf=0.62` is a deliberate middle ground, not a perfect solution.
-- **Small training set** (201 images): limited diversity in vehicle body types, angles, and lighting conditions likely explains some of the recall gaps observed on live footage.
-- **Video timing**: recorded `.mp4` output is encoded at a fixed frame rate regardless of the CCTV feed's actual real-time capture speed, so playback duration doesn't map 1:1 to wall-clock capture time.
+Change `m3u8_url` in the last code cell to any HLS (`.m3u8`) stream. `MIN_BOX_AREA_PX` was tuned for this camera's distance, so adjust it too.
 
-## Repository structure
+</details>
 
-```
-├── car_instance_segmentation.ipynb   # full pipeline: dataset, training, inference, live CCTV
-├── images/                           # sample segmentation results
-├── README.md
-├── README.id.md                      # Indonesian version
-└── LICENSE
-```
+<details>
+<summary><b>Project layout</b></summary>
 
-## Setup
+| Path | Contents |
+|---|---|
+| `car_instance_segmentation.ipynb` | dataset, training, inference and live counting |
+| `docs/` | demo video and README images |
+| `images/` | full-size sample results |
 
-1. Open the notebook in Google Colab (GPU runtime recommended).
-2. Add a `ROBOFLOW_API_KEY` secret in Colab (Settings → Secrets), or enter it when prompted.
-3. Run cells in order. If a previously trained model already exists in your Google Drive at `car_instance_segmentation/best.pt`, the notebook will load it directly instead of retraining.
-4. The live CCTV cell targets a public Yogyakarta traffic camera by default — swap in any HLS (`.m3u8`) stream URL to test elsewhere.
-
-Model weight files (`*.pt`) are not included in this repository — see `.gitignore`.
+</details>
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+[MIT](LICENSE) for the code. The [dataset](https://universe.roboflow.com/kitaro/car-detection-hguc8) is listed as CC BY 4.0 on Roboflow. Footage: the public Sugeng Jeroni traffic camera, Yogyakarta.
