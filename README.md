@@ -3,7 +3,7 @@
 <img src="docs/header.svg" width="100%" alt="Car Instance Segmentation: cars, down to the pixel">
 
 <p>
-  <a href="https://cdn.jsdelivr.net/gh/arielshakaramiro/car-instance-segmentation-yolov8@824b74946dcff8cdb240ad6c246e181e68dea57a/docs/demo.mp4"><img src="docs/button-demo.svg" height="48" alt="Watch the demo (0:56)"></a>&nbsp;&nbsp;
+  <a href="https://cdn.jsdelivr.net/gh/arielshakaramiro/car-instance-segmentation-yolov8@8c8e43f3ea243a5d2c8a338e597d09933ffd012d/docs/demo.mp4"><img src="docs/button-demo.svg" height="48" alt="Watch the demo (0:56)"></a>&nbsp;&nbsp;
   <a href="https://colab.research.google.com/github/arielshakaramiro/car-instance-segmentation-yolov8/blob/main/car_instance_segmentation.ipynb"><img src="docs/button-colab.svg" height="48" alt="Open the notebook in Colab"></a>
 </p>
 
@@ -19,7 +19,7 @@ English · [Bahasa Indonesia](README.id.md)
 
 <br>
 
-https://github.com/user-attachments/assets/2ea27ca1-8ee1-4784-93ae-6940402efbda
+https://github.com/user-attachments/assets/487483fa-2709-4219-aff8-b0ee08621a01
 
 <p align="center"><sub>Press play, then unmute for sound. The masks, boxes and scores are the model's own output on public traffic camera footage.</sub></p>
 
